@@ -1,0 +1,503 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CueDesk — 무대 음향 큐 콘솔</title>
+  <meta name="description" content="교회 연극 및 행사를 위한 오프라인 지원 라이브 음향 큐 시트, 페이드 인/아웃, 리허설 편집 콘솔" />
+  <meta name="theme-color" content="#0b1018" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="stylesheet" href="./styles.css" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230f172a'/%3E%3Cpolygon points='24,18 48,32 24,46' fill='%2322c55e'/%3E%3C/svg%3E" />
+</head>
+<body data-mode="show">
+  <div class="app-shell">
+    <!-- 상단 컨트롤 바 -->
+    <header class="topbar">
+      <div class="brand-group">
+        <div class="brand-mark" aria-hidden="true">▶</div>
+        <div>
+          <div class="brand-title-row">
+            <h1 id="projectTitleDisplay" class="brand-title" title="클릭하여 제목 변경">어린이부 연극 음향 큐</h1>
+            <span id="offlineBadge" class="status-pill status-idle" title="오프라인 캐시 상태">로컬 모드</span>
+          </div>
+          <p class="brand-subtitle">Space: 다음 큐 실행 · F: 페이드 정지 · Esc: 전체 정지 · 1~9: 효과음</p>
+        </div>
+      </div>
+
+      <div class="mode-switch" role="tablist" aria-label="작업 모드 전환">
+        <button id="showModeBtn" class="mode-btn active" role="tab" aria-selected="true" data-mode="show">
+          🎬 공연 모드
+        </button>
+        <button id="editModeBtn" class="mode-btn" role="tab" aria-selected="false" data-mode="edit">
+          🛠 리허설 편집
+        </button>
+      </div>
+
+      <div class="topbar-actions">
+        <div class="master-vol-box" title="전체 마스터 볼륨">
+          <span class="mini-label">MASTER</span>
+          <input id="masterVolume" type="range" min="0" max="100" value="100" aria-label="마스터 볼륨" />
+          <span id="masterVolumeText" class="mono-val">100%</span>
+        </div>
+        <button id="btnMasterFadeOut" class="btn btn-amber btn-compact" title="모든 소리를 부드럽게 페이드 아웃">
+          🌅 페이드 정지
+        </button>
+        <button id="btnPanicStop" class="btn btn-danger btn-compact" title="모든 소리 즉시 정지 (Esc)">
+          ⏹ 전체 정지
+        </button>
+        <button id="btnSoundTest" class="btn btn-ghost btn-compact" title="스피커에서 '삐-' 소리가 나는지 확인">
+          🔊 소리 테스트
+        </button>
+        <button id="btnBackupModal" class="btn btn-ghost btn-compact" title="백업 및 복원">
+          💾 백업
+        </button>
+        <button id="btnGuideModal" class="btn btn-ghost btn-compact" title="X32 및 실전 팁">
+          ❓ 팁
+        </button>
+      </div>
+    </header>
+
+    <!-- 현재 재생 덱 (BGM 전용 대형 모니터) -->
+    <section class="now-playing-deck" aria-label="현재 재생 제어">
+      <div class="deck-main">
+        <div class="deck-status-row">
+          <span id="bgmStateBadge" class="deck-pill idle">대기 중</span>
+          <span id="bgmCrossfadeNote" class="deck-meta">배경음악 전환 시 자동 크로스페이드</span>
+          <div class="active-sfx-strip" id="activeSfxStrip" aria-live="polite"></div>
+        </div>
+        <div class="deck-title-row">
+          <div id="bgmNowTitle" class="deck-title">재생 중인 배경음악이 없습니다</div>
+          <div class="deck-time mono-val">
+            <span id="bgmCurrentTime">00:00.0</span>
+            <span class="time-sep">/</span>
+            <span id="bgmEndTime">00:00.0</span>
+            <span id="bgmRemaining" class="time-rem"></span>
+          </div>
+        </div>
+        <div class="deck-progress-wrap">
+          <div class="deck-markers">
+            <div id="bgmStartMarker" class="range-marker start" hidden title="시작 지점"></div>
+            <div id="bgmEndMarker" class="range-marker end" hidden title="종료 지점"></div>
+          </div>
+          <input id="bgmSeekBar" type="range" min="0" max="100" step="0.1" value="0" aria-label="배경음악 재생 위치" disabled />
+        </div>
+      </div>
+
+      <div class="deck-controls">
+        <button id="btnBgmRestart" class="btn btn-ghost deck-btn" title="설정한 시작 위치로 되돌아가기" disabled>
+          ↺ 시작점
+        </button>
+        <button id="btnBgmPause" class="btn btn-secondary deck-btn" title="부드러운 일시정지 / 재개 (P)" disabled>
+          ⏸ 일시정지
+        </button>
+        <button id="btnBgmFadeStop" class="btn btn-amber deck-btn" title="설정한 페이드 아웃 시간으로 정지 (F)" disabled>
+          🌅 페이드 아웃
+        </button>
+        <button id="btnBgmStopNow" class="btn btn-danger-outline deck-btn" title="즉시 정지" disabled>
+          ⏹ 정지
+        </button>
+        <div class="deck-vol-control" title="현재 BGM 실시간 볼륨">
+          <span class="mini-label">BGM VOL</span>
+          <input id="bgmLiveVolume" type="range" min="0" max="100" value="100" aria-label="현재 BGM 볼륨" />
+          <span id="bgmLiveVolumeText" class="mono-val">100%</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 리허설 편집 툴바 (편집 모드에서만 표시) -->
+    <section class="edit-toolbar edit-only" aria-label="리허설 편집 도구">
+      <div class="edit-toolbar-left">
+        <button id="btnAddBgm" class="btn btn-primary btn-compact">＋ BGM 큐 추가</button>
+        <button id="btnAddSfx" class="btn btn-info btn-compact">＋ 효과음(SFX) 추가</button>
+        <button id="btnAddStop" class="btn btn-amber-outline btn-compact">＋ 페이드 정지 큐 추가</button>
+        <button id="btnOpenDownloader" class="btn btn-danger-outline btn-compact" title="유튜브 링크로 BGM 구간 다운로드 후 큐에 자동 연결">📥 유튜브 BGM 받기</button>
+        <label class="btn btn-ghost btn-compact file-btn">
+          📂 음원 여러 개 일괄 추가
+          <input id="bulkAudioInput" type="file" accept="audio/*" multiple hidden />
+        </label>
+      </div>
+      <div class="edit-toolbar-right">
+        <label class="inline-field">
+          <span>공연 제목</span>
+          <input id="projectTitleInput" type="text" class="text-input compact" placeholder="예: 2026 성탄 어린이부 연극" />
+        </label>
+        <label class="inline-field" title="다음 BGM 실행 시 이전 BGM을 부드럽게 페이드 아웃">
+          <input id="autoCrossfadeToggle" type="checkbox" checked />
+          <span>BGM 자동 크로스페이드</span>
+        </label>
+        <label class="inline-field" title="일시정지/재개 시 틱 노이즈 없이 짧게 페이드">
+          <span>일시정지 페이드</span>
+          <input id="pauseFadeInput" type="number" class="num-input tiny" min="0" max="5" step="0.1" value="0.4" />
+          <span>초</span>
+        </label>
+      </div>
+    </section>
+
+    <!-- 메인 2단 작업 영역 -->
+    <main class="workspace">
+      <!-- 왼쪽: 큐 시트 리스트 -->
+      <section class="panel cue-panel" aria-label="큐 리스트">
+        <div class="panel-header">
+          <div class="panel-title-group">
+            <h2 class="panel-title">📋 큐 리스트</h2>
+            <span id="cueCountBadge" class="count-pill">0개</span>
+          </div>
+          <div class="panel-actions">
+            <button id="btnResetStandby" class="btn btn-ghost btn-xs" title="다음 대기 표시를 맨 처음 큐로 이동">
+              처음 큐로
+            </button>
+            <button id="btnGoNext" class="btn btn-go show-only" title="다음 대기 큐 실행 (Spacebar)">
+              <span class="go-label">GO 다음 큐</span>
+              <span id="goNextHint" class="go-sub">대기 큐 없음</span>
+            </button>
+          </div>
+        </div>
+
+        <div id="actTabs" class="act-tabs" role="tablist" aria-label="막별 보기" hidden></div>
+
+        <div id="cueList" class="cue-list" role="list">
+          <!-- JS에서 렌더링 -->
+        </div>
+
+        <div id="cueEmptyState" class="empty-state" hidden>
+          <p class="empty-title">등록된 큐가 없습니다</p>
+          <p class="empty-desc">상단의 <strong>🛠 리허설 편집</strong> 모드에서 BGM이나 효과음 파일을 추가하거나, 대본 큐 리스트를 불러오세요.</p>
+          <div class="backup-btn-row" style="justify-content:center;">
+            <button id="btnLoadXmasEmpty" class="btn btn-primary btn-compact">🎄 크리스마스 사건파일 큐 불러오기</button>
+            <button id="btnLoadSamplesEmpty" class="btn btn-ghost btn-compact">테스트용 샘플 음원 불러오기</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 오른쪽: 상시 효과음 패드 + GO 패널 -->
+      <aside class="panel side-panel" aria-label="효과음 패드 및 빠른 실행">
+        <div class="panel-header">
+          <div class="panel-title-group">
+            <h2 class="panel-title">⚡ 즉시 효과음 패드</h2>
+            <span class="hint-text">키보드 1~9</span>
+          </div>
+          <button id="btnStopAllSfx" class="btn btn-ghost btn-xs">효과음만 정지</button>
+        </div>
+
+        <div id="sfxPadGrid" class="sfx-pad-grid">
+          <!-- JS에서 렌더링 -->
+        </div>
+
+        <div class="standby-card show-only" aria-label="다음 대기 큐 미리보기">
+          <div class="standby-card-header">
+            <span class="standby-dot"></span>
+            <span>다음 대기 (STANDBY)</span>
+            <span class="kbd">Space</span>
+          </div>
+          <div id="standbyTitle" class="standby-title">큐 없음</div>
+          <div id="standbyNote" class="standby-note">리허설 편집 모드에서 큐를 추가하세요.</div>
+          <div id="standbyMeta" class="standby-meta"></div>
+          <button id="btnBigGo" class="btn btn-go-big">
+            ▶ GO (다음 큐 실행)
+          </button>
+        </div>
+
+        <div class="quick-fade-card">
+          <div class="mini-label">빠른 페이드 아웃 (현재 BGM)</div>
+          <div class="quick-fade-row">
+            <button class="btn btn-amber-outline btn-xs quick-fade-btn" data-sec="1">1초</button>
+            <button class="btn btn-amber-outline btn-xs quick-fade-btn" data-sec="2">2초</button>
+            <button class="btn btn-amber-outline btn-xs quick-fade-btn" data-sec="3.5">3.5초</button>
+            <button class="btn btn-amber-outline btn-xs quick-fade-btn" data-sec="5">5초</button>
+          </div>
+        </div>
+      </aside>
+    </main>
+
+    <!-- 저장 상태 토스트 -->
+    <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+  </div>
+
+  <!-- 큐 편집 모달 -->
+  <div id="editorModal" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="editorModalTitle">
+    <div class="modal modal-lg">
+      <div class="modal-header">
+        <h3 id="editorModalTitle">큐 편집</h3>
+        <button class="icon-close" data-close="editorModal" aria-label="닫기">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-grid-2">
+          <label class="field">
+            <span class="field-label">큐 제목</span>
+            <input id="editTitle" type="text" class="text-input" placeholder="예: 오프닝 배경음악" />
+          </label>
+          <label class="field">
+            <span class="field-label">큐 유형</span>
+            <select id="editType" class="text-input">
+              <option value="bgm">BGM (배경음악)</option>
+              <option value="sfx">SFX (효과음)</option>
+              <option value="stop">BGM 페이드 정지 큐</option>
+            </select>
+          </label>
+        </div>
+
+        <label class="field">
+          <span class="field-label">대사 / 타이밍 메모</span>
+          <input id="editNote" type="text" class="text-input" placeholder="예: 나레이터가 '그날 밤...' 말 끝날 때 재생" />
+        </label>
+
+        <!-- 음원 연결 영역 (stop 타입에서는 숨김) -->
+        <div id="audioSourceSection" class="section-box">
+          <div class="section-box-header">
+            <span class="field-label">음원 파일</span>
+            <span id="editAudioStatus" class="status-pill status-idle">미연결</span>
+          </div>
+
+          <div class="source-row">
+            <label class="btn btn-primary btn-compact file-btn">
+              📁 내 PC 음원 선택 (.mp3 / .wav / .m4a)
+              <input id="editAudioFile" type="file" accept="audio/*" hidden />
+            </label>
+            <button id="btnClearAudio" type="button" class="btn btn-ghost btn-compact">연결 해제</button>
+            <span id="editFileName" class="file-name-label">선택된 파일 없음</span>
+          </div>
+
+          <div class="source-url-row">
+            <label class="field grow">
+              <span class="field-sub">또는 배포 폴더 경로 / URL (예: <code>./audio/bgm1.mp3</code> — 다른 기기에서도 바로 재생할 때 유용)</span>
+              <div class="inline-action-row">
+                <input id="editAudioUrl" type="text" class="text-input compact" placeholder="./audio/opening.mp3 또는 https://..." />
+                <button id="btnApplyUrl" type="button" class="btn btn-secondary btn-compact">경로 적용</button>
+              </div>
+            </label>
+          </div>
+
+          <!-- 미리듣기 & 시작/종료 지점 찍기 -->
+          <div class="audition-box">
+            <div class="audition-header">
+              <span>🎧 미리듣기 & 시작/종료 지점 맞추기</span>
+              <span id="auditionTime" class="mono-val">00:00.0 / 00:00.0</span>
+            </div>
+            <input id="auditionSeek" type="range" min="0" max="100" step="0.1" value="0" disabled />
+            <div class="audition-actions">
+              <button id="btnAuditionPlay" type="button" class="btn btn-secondary btn-xs" disabled>▶ 재생/일시정지</button>
+              <button id="btnAuditionFromStart" type="button" class="btn btn-ghost btn-xs" disabled>시작점부터 듣기</button>
+              <button id="btnAuditionNearEnd" type="button" class="btn btn-ghost btn-xs" disabled>종료 4초 전 듣기</button>
+              <button id="btnSetStartHere" type="button" class="btn btn-info btn-xs" disabled>[ 현재 위치를 시작점으로</button>
+              <button id="btnSetEndHere" type="button" class="btn btn-amber-outline btn-xs" disabled>] 현재 위치를 종료점으로</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 타이밍 & 페이드 설정 -->
+        <div class="form-grid-4">
+          <label class="field time-field">
+            <span class="field-label">시작 시간 (분:초)</span>
+            <input id="editStartTime" type="text" class="text-input mono-input" placeholder="00:00" value="00:00" />
+            <span class="field-sub">예: 1:25 또는 85.5</span>
+          </label>
+          <label class="field time-field">
+            <span class="field-label">종료 시간 (선택)</span>
+            <input id="editEndTime" type="text" class="text-input mono-input" placeholder="끝까지" />
+            <span class="field-sub">비우면 곡 끝까지</span>
+          </label>
+          <label class="field">
+            <span class="field-label">페이드 인 (초)</span>
+            <input id="editFadeIn" type="number" class="text-input mono-input" min="0" max="20" step="0.1" value="1.5" />
+          </label>
+          <label class="field">
+            <span class="field-label">페이드 아웃 (초)</span>
+            <input id="editFadeOut" type="number" class="text-input mono-input" min="0" max="20" step="0.1" value="2.5" />
+          </label>
+        </div>
+
+        <div id="audioOptionsRow" class="form-grid-3">
+          <label class="field">
+            <span class="field-label">기본 볼륨 (<span id="editVolumeVal">100%</span>)</span>
+            <input id="editVolume" type="range" min="0" max="100" value="100" />
+          </label>
+          <label class="field">
+            <span class="field-label">효과음 단축키</span>
+            <select id="editHotkey" class="text-input">
+              <option value="">없음</option>
+              <option value="1">1</option>
+              <option value="2">2</option>
+              <option value="3">3</option>
+              <option value="4">4</option>
+              <option value="5">5</option>
+              <option value="6">6</option>
+              <option value="7">7</option>
+              <option value="8">8</option>
+              <option value="9">9</option>
+            </select>
+          </label>
+          <label class="field">
+            <span class="field-label">표시 색상</span>
+            <select id="editColor" class="text-input">
+              <option value="blue">파랑 (BGM 기본)</option>
+              <option value="emerald">초록 (밝음/희망)</option>
+              <option value="amber">주황 (전환/정지)</option>
+              <option value="rose">빨강 (긴장/강조)</option>
+              <option value="violet">보라 (효과음 기본)</option>
+              <option value="slate">회색 (대기/보조)</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="checkbox-row">
+          <label class="check-item" id="optLoopWrap">
+            <input id="editLoop" type="checkbox" />
+            <span>구간 반복 재생 (Loop)</span>
+          </label>
+          <label class="check-item" id="optPinPadWrap">
+            <input id="editPinPad" type="checkbox" />
+            <span>오른쪽 즉시 효과음 패드에 고정</span>
+          </label>
+          <label class="check-item" id="optKeepBgmWrap">
+            <input id="editKeepBgm" type="checkbox" checked />
+            <span>효과음 재생 시 BGM 유지 (겹쳐서 재생)</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button id="btnDeleteCueInModal" type="button" class="btn btn-danger-outline">🗑 삭제</button>
+        <div class="footer-right">
+          <button type="button" class="btn btn-ghost" data-close="editorModal">취소</button>
+          <button id="btnSaveCue" type="button" class="btn btn-primary">저장</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 백업 / 복원 모달 -->
+  <div id="backupModal" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="backupModalTitle">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 id="backupModalTitle">💾 백업 · 복원 (다른 노트북 비상용)</h3>
+        <button class="icon-close" data-close="backupModal" aria-label="닫기">✕</button>
+      </div>
+      <div class="modal-body stack-md">
+        <div class="info-banner">
+          <strong>자동 저장 안내:</strong> 올린 음원 파일과 큐 순서·시작/종료 시간은 <strong>현재 브라우저(IndexedDB)</strong>에 자동 저장됩니다.
+          다른 노트북이나 비상 기기로 옮길 때는 아래 <strong>음원 포함 전체 백업(.zip)</strong>을 저장해두세요!
+        </div>
+
+        <div class="backup-card">
+          <div>
+            <h4>📦 전체 백업 (.zip — 큐 설정 + 음원 파일 모두 포함)</h4>
+            <p class="muted">USB나 카카오톡(나에게 보내기)으로 옮긴 뒤, 비상 노트북의 웹페이지에서 바로 불러오면 끝납니다.</p>
+          </div>
+          <div class="backup-btn-row">
+            <button id="btnExportZip" class="btn btn-primary">전체 백업 다운로드 (.zip)</button>
+            <label class="btn btn-secondary file-btn">
+              전체 백업 불러오기 (.zip)
+              <input id="importZipInput" type="file" accept=".zip" hidden />
+            </label>
+          </div>
+        </div>
+
+        <div class="backup-card">
+          <div>
+            <h4>📝 설정만 백업 (.json — 순서·시간·메모만)</h4>
+            <p class="muted">음원은 이미 양쪽 기기에 있거나 <code>./audio/</code> 폴더 경로로 배포했을 때 가볍게 공유하기 좋습니다.</p>
+          </div>
+          <div class="backup-btn-row">
+            <button id="btnExportJson" class="btn btn-ghost">설정 JSON 내보내기</button>
+            <label class="btn btn-ghost file-btn">
+              설정 JSON 불러오기
+              <input id="importJsonInput" type="file" accept=".json" hidden />
+            </label>
+          </div>
+        </div>
+
+        <div class="backup-card danger-zone">
+          <div>
+            <h4>🧹 프로젝트 초기화</h4>
+            <p class="muted">처음 테스트용 샘플 큐로 되돌리거나, 모든 큐를 비우고 새로 시작합니다.</p>
+          </div>
+          <div class="backup-btn-row">
+            <button id="btnLoadXmas" class="btn btn-primary btn-compact">🎄 크리스마스 사건파일 큐 불러오기</button>
+            <button id="btnLoadSamples" class="btn btn-ghost btn-compact">테스트용 샘플 음원 불러오기</button>
+            <button id="btnClearAll" class="btn btn-danger-outline btn-compact">전체 큐 비우기</button>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-close="backupModal">닫기</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 실전 & X32 팁 모달 -->
+  <div id="guideModal" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="guideModalTitle">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 id="guideModalTitle">🎚 베링거 X32 연동 & 내일 공연 체크리스트</h3>
+        <button class="icon-close" data-close="guideModal" aria-label="닫기">✕</button>
+      </div>
+      <div class="modal-body stack-md">
+        <div class="info-banner">
+          <strong>핵심 세팅:</strong> X32의 노트북 입력 채널 페이더는 <strong>0dB(적정 레벨)에 고정</strong>해두세요.
+          페이드 인/아웃은 이 웹페이지에서 자동으로 부드럽게 처리되므로, 공연 중에는 <strong>마이크 페이더와 스페이스바</strong>에만 집중하면 됩니다!
+        </div>
+
+        <div class="checklist-box">
+          <h4>⌨️ 공연 중 단축키</h4>
+          <ul>
+            <li><span class="kbd">Space</span> — 다음 대기(STANDBY) 큐 실행 (GO)</li>
+            <li><span class="kbd">P</span> — 현재 BGM 부드러운 일시정지 / 재개</li>
+            <li><span class="kbd">F</span> — 현재 BGM 페이드 아웃 정지</li>
+            <li><span class="kbd">1</span> ~ <span class="kbd">9</span> — 지정된 효과음 즉시 실행 (BGM 유지)</li>
+            <li><span class="kbd">Esc</span> — 모든 소리 즉시 정지 (비상 패닉)</li>
+          </ul>
+        </div>
+
+        <div class="checklist-box">
+          <h4>✅ 내일 리허설 전 필수 체크</h4>
+          <ul>
+            <li>노트북 <strong>시스템 알림음 끄기</strong> (Windows 방해 금지 모드 ON)</li>
+            <li>노트북 <strong>절전 모드 해제</strong> & 전원 어댑터 연결</li>
+            <li>웹페이지 <strong>MASTER 볼륨 100%</strong>, 노트북 볼륨 80~100%로 고정 후 X32 게인 맞추기</li>
+            <li>리허설 편집 끝나면 <strong>💾 백업 → 전체 백업(.zip)</strong> 파일 하나를 USB/폰에도 저장해두기</li>
+            <li>배포된 주소로 한 번 열어두면 와이파이가 끊겨도 캐시로 계속 열립니다 (브라우저 창 유지)</li>
+          </ul>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-primary" data-close="guideModal">확인</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 유튜브 BGM 다운로드 모달 -->
+  <div id="downloaderModal" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="downloaderModalTitle">
+    <div class="modal modal-xl">
+      <div class="modal-header">
+        <h3 id="downloaderModalTitle">📥 유튜브 BGM 받기 (구간 다운로드 → 큐 자동 연결)</h3>
+        <button class="icon-close" data-close="downloaderModal" aria-label="닫기">✕</button>
+      </div>
+      <div class="modal-body stack-md">
+        <div id="dlStatus" class="info-banner">다운로더 상태 확인 중...</div>
+        <div class="dl-help">
+          <div>① 각 큐 줄에 <strong>유튜브 링크</strong>를 붙여넣고 ② 필요한 <strong>시작 / 끝 시간</strong>을 적은 뒤 ③ <strong>받기</strong> (또는 아래 <strong>링크 있는 것 전체 받기</strong>)</div>
+          <div>• 1시간짜리 영상도 <strong>적은 구간만</strong> MP3로 받습니다. <strong>끝 시간을 비우면 시작부터 10분</strong>만 받아요.</div>
+          <div>• 받은 파일은 <code>audio/bgm_큐ID.mp3</code>로 저장되고 큐에 자동 연결됩니다 (연결 후 큐의 시작/종료 시간은 0부터로 초기화).</div>
+          <div class="dl-legal">※ 무료 BGM·사용 허락된 음원 위주로, 교회 행사 내부 재생용으로만 사용하세요. 받은 음원을 공개 사이트에 올리지 마세요.</div>
+        </div>
+        <div id="dlRows" class="dl-rows"></div>
+      </div>
+      <div class="modal-footer">
+        <button id="btnDlAll" type="button" class="btn btn-primary">⬇ 링크 있는 것 전체 받기</button>
+        <div class="footer-right">
+          <button type="button" class="btn btn-secondary" data-close="downloaderModal">닫기</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <input id="quickAttachInput" type="file" accept="audio/*" hidden />
+
+  <script src="./demo-audio.js"></script>
+  <script src="./script-preset.js"></script>
+  <script src="./storage.js"></script>
+  <script src="./audio-engine.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
